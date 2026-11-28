@@ -111,8 +111,9 @@ Set-Content -Path (Join-Path $OutDir 'LISEZMOI.txt') -Encoding UTF8 -Value @(
     "2. Choisir le mot de passe de protection, garder les options, Installer.",
     "3. Guide : payload\Docs\GUIDE.md (aussi dans le menu Démarrer après installation).",
     "",
-    "Modèle d'IA téléchargé à part (release GitHub) : placer Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-    "à côté de CoreGuard-Setup.exe avant de lancer l'installation.")
+    "Tout est inclus (IA locale, runtimes .NET et Visual C++) : aucun téléchargement.",
+    "Seule exception, la release GitHub (fichiers limités à 2 Go) : y télécharger aussi",
+    "Llama-3.2-3B-Instruct-Q4_K_M.gguf et le placer à côté de CoreGuard-Setup.exe.")
 
 if (-not $SansZip) {
     # Archive unique et complète (zip64 : fichiers de plus de 2 Go acceptés), avec l'outil tar intégré à Windows
