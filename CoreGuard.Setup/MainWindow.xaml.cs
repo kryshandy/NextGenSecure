@@ -55,8 +55,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnKeepChanged(object sender, RoutedEventArgs e) =>
+    // Déclenché aussi pendant InitializeComponent (IsChecked="True" dans le XAML), avant la création de NewPanel
+    private void OnKeepChanged(object sender, RoutedEventArgs e)
+    {
+        if (NewPanel is null || KeepPassword is null) return;
         NewPanel.Visibility = KeepPassword.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void OnBack(object sender, RoutedEventArgs e) => Show(Math.Max(0, _page - 1));
 
