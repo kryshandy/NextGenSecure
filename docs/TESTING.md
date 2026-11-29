@@ -30,7 +30,7 @@ installé).
 
 | # | Fonction testée | Commande | Résultat attendu | Observé |
 |---|---|---|---|---|
-| 01 | AMSI (script obfusqué) | `powershell -File .\01-powershell-amsi\demo-amsi.ps1` | « Ce script contient du contenu malveillant… bloqué » | ⚠️ détecté par le service mais exécuté (bogue du fournisseur, **corrigé** ; à revérifier après réinstallation) |
+| 01 | AMSI (script obfusqué) | `powershell -File .\01-powershell-amsi\demo-amsi.ps1` | « Ce script contient du contenu malveillant… bloqué » | ✅ bloqué avant exécution (après installation par `CoreGuard-Setup.exe`, 29/11/2026) |
 | 02 | Anti-ransomware, 1re couche (AMSI) | `powershell -File .\02-ransomware-canari\demo-ransomware.ps1` | script bloqué **avant** exécution | ✅ bloqué au chargement |
 | 02b | Anti-ransomware, 2e couche (leurres + audit) | `.\02-ransomware-canari\RansomwareSim\RansomwareSim.exe` | arrêté au **premier** leurre, code `0xC0DE0001` ; leurre restauré | ✅ arrêté au 1er leurre |
 | 03 | Persistance | `powershell -File .\03-persistance\demo-persistance.ps1` | 3 fenêtres « Autoriser / Bloquer » ; *Bloquer* retire l'entrée | ✅ |
