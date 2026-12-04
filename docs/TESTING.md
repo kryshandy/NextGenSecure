@@ -100,7 +100,7 @@ Paranoïa ensuite (mot de passe de protection) pour libérer l'USB.
 ```powershell
 dotnet test AntivirusIA.slnx
 ```
-466 tests (moteurs, IA niveau 1, quarantaine, comportement, réseau et WFP, IPC et relais, service, contrôle à distance,
+471 tests (moteurs, IA niveau 1, quarantaine, comportement, réseau et WFP, IPC et relais, service, contrôle à distance,
 fournisseur AMSI natif, vie privée, coffre, extension et base de confiance). Le test de blocage WFP réel est ignoré hors
 console administrateur (lancé et réussi en administrateur).
 

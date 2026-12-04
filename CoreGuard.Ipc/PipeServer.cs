@@ -153,7 +153,8 @@ public sealed partial class PipeServer : IAsyncDisposable
                     IpcContract.Types.Challenge or IpcContract.Types.StopRequest or IpcContract.Types.AmsiScan
                         or IpcContract.Types.LockdownEngage or IpcContract.Types.UnlockRequest
                         or IpcContract.Types.ParanoiaEnable or IpcContract.Types.ParanoiaDisable
-                        or IpcContract.Types.RemotePair or IpcContract.Types.RemoteRevoke =>
+                        or IpcContract.Types.RemotePair or IpcContract.Types.RemoteRevoke
+                        or IpcContract.Types.VerifyPassword =>
                         SafeCommand(message) ?? new IpcEnvelope(IpcContract.Types.Error, Error: "Requête refusée."),
                     // Toute autre demande est refusée
                     _ => new IpcEnvelope(IpcContract.Types.Error, Error: "Requête non prise en charge.")

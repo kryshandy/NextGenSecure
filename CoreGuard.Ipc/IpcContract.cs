@@ -44,6 +44,8 @@ public static class IpcContract
         public const string RemotePair = "remotePair";
         public const string RemoteRevoke = "remoteRevoke";
         public const string RemoteResult = "remoteResult";
+        /// <summary>Vérifie le mot de passe de protection sans rien changer (ex. : quitter l'application). Réponse : StopResult.</summary>
+        public const string VerifyPassword = "verifyPassword";
     }
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

@@ -209,4 +209,28 @@ public sealed class StopAuthenticationTests
         Assert.IsTrue((await client.DisableParanoiaAsync(Password)).Accepted);
         Assert.IsFalse(on);
     }
+
+    [TestMethod]
+    public async Task Verification_du_mot_de_passe_transmise_par_le_pipe_sans_effet_de_bord()
+    {
+        string name = "CoreGuard.Test." + Guid.NewGuid().ToString("N");
+        var auth = new StopAuthenticator(ProtectionSecret.Create(Password, FastIterations));
+
+        IpcEnvelope? Handle(IpcEnvelope r) => r.Type switch
+        {
+            IpcContract.Types.Challenge => new IpcEnvelope(IpcContract.Types.Challenge, Challenge: auth.IssueChallenge()),
+            IpcContract.Types.VerifyPassword => new IpcEnvelope(IpcContract.Types.StopResult, StopResult: auth.Verify(r.Stop)),
+            _ => null
+        };
+
+        await using var server = new PipeServer(name,
+            () => new ServiceStatus(1, Environment.ProcessId, DateTime.UtcNow, "x", false, false, []), null, Handle);
+        server.Start();
+        await using var client = new ServiceClient(name, requireServiceSession: false);
+        Assert.IsTrue(await client.ConnectAsync(TimeSpan.FromSeconds(5)));
+
+        Assert.IsFalse((await client.VerifyPasswordAsync("mauvais-mdp")).Accepted, "mauvais mot de passe refusé");
+        Assert.IsTrue((await client.VerifyPasswordAsync(Password)).Accepted, "commande acceptée par la liste du pipe");
+        Assert.IsTrue(client.IsConnected, "la vérification n'arrête rien");
+    }
 }

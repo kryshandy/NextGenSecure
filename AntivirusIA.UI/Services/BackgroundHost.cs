@@ -24,18 +24,23 @@ public sealed class BackgroundHost : IDisposable
     private readonly AlertHub _alerts;
     private readonly LockdownUiController _lockdown;
     private readonly IDialogService _dialogs;
+    private readonly ServiceLink _service;
     private Forms.NotifyIcon? _icon;
     private Window? _window;
     private bool _exiting;
     private bool _hintShown;
 
-    public BackgroundHost(AppSettings settings, SettingsStore store, AlertHub alerts, LockdownUiController lockdown, IDialogService dialogs)
+    public BackgroundHost(AppSettings settings, SettingsStore store, AlertHub alerts, LockdownUiController lockdown, IDialogService dialogs,
+        ServiceLink service)
     {
         _settings = settings;
         _store = store;
         _alerts = alerts;
         _lockdown = lockdown;
         _dialogs = dialogs;
+        _service = service;
+        // Fermeture de session ou arrêt de Windows : jamais bloqués par la demande de mot de passe
+        Application.Current.SessionEnding += (_, _) => _exiting = true;
     }
 
     /// <summary>Chemin de l'exécutable courant, tel qu'il est inscrit au démarrage.</summary>
@@ -99,22 +104,42 @@ public sealed class BackgroundHost : IDisposable
         await _lockdown.LockNowAsync("verrouillage depuis la zone de notification", _settings.LockdownCutsNetwork);
     }
 
+    private const string QuitWarning =
+        "Les protections hébergées par l'application s'arrêtent (BadUSB, presse-papiers, caméra/micro, téléchargements, " +
+        "persistance, coffre et extension navigateur). Le service système, s'il est installé, continue.";
+
+    /// <summary>
+    /// Quitter affaiblit la protection : avec le service connecté et un mot de passe configuré, le mot de passe de
+    /// protection est exigé (vérifié par le service, défi-réponse HMAC) ; sinon une simple confirmation.
+    /// </summary>
+    private bool AuthorizeQuit()
+    {
+        if (_service.IsConnected && _service.StopPasswordConfigured)
+            return _dialogs.AskPassword("Quitter CoreGuard", QuitWarning + " Saisissez le mot de passe de protection.",
+                "Quitter", _service.VerifyPasswordAsync);
+        return _dialogs.Confirm("Quitter CoreGuard", QuitWarning, "Quitter", danger: true);
+    }
+
     private void Quit()
     {
-        if (!_dialogs.Confirm("Quitter CoreGuard",
-                "Les protections hébergées par l'application s'arrêtent (BadUSB, presse-papiers, caméra/micro, téléchargements, " +
-                "persistance, coffre et extension navigateur). Le service système, s'il est installé, continue.", "Quitter", danger: true))
-            return;
+        if (!AuthorizeQuit()) return;
         _exiting = true;
         Application.Current.Shutdown();
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (_exiting || !_settings.RunInBackground)
+        if (_exiting)
         {
-            _exiting = true;
             Application.Current.Shutdown();
+            return;
+        }
+        if (!_settings.RunInBackground)
+        {
+            // Sans arrière-plan, fermer la fenêtre quitte l'application : même autorisation que « Quitter »
+            // Différé : on ne peut ni ouvrir de dialogue ni fermer la fenêtre pendant son événement Closing
+            e.Cancel = true;
+            Application.Current.Dispatcher.BeginInvoke(Quit);
             return;
         }
         e.Cancel = true;

@@ -124,6 +124,9 @@ public sealed class ServiceLink : IDisposable
     /// <summary>Demande l'arrêt authentifié du service (le mot de passe ne quitte pas ce processus).</summary>
     public Task<StopResult> RequestStopAsync(string password) => _client.RequestStopAsync(password);
 
+    /// <summary>Vérifie le mot de passe de protection sans rien arrêter (fermeture de l'application).</summary>
+    public Task<StopResult> VerifyPasswordAsync(string password) => _client.VerifyPasswordAsync(password);
+
     /// <summary>Levé (thread quelconque) quand la connexion ou l'état du service change.</summary>
     public event Action? StatusChanged;
 

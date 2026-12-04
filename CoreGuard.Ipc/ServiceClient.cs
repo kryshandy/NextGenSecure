@@ -142,6 +142,28 @@ public sealed partial class ServiceClient : IAsyncDisposable
         finally { _requestLock.Release(); }
     }
 
+    /// <summary>
+    /// Vérifie le mot de passe de protection (défi-réponse HMAC, compté dans les 5 essais) sans rien modifier :
+    /// sert à autoriser une action locale qui affaiblit la protection, comme quitter l'application.
+    /// </summary>
+    public async Task<StopResult> VerifyPasswordAsync(string password, CancellationToken ct = default)
+    {
+        if (!IsConnected) return new StopResult(false, "Service CoreGuard non connecté.");
+        await _requestLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            IpcEnvelope challengeReply = await RoundTripAsync(new IpcEnvelope(IpcContract.Types.Challenge), ct).ConfigureAwait(false);
+            if (challengeReply.Challenge is not { } challenge)
+                return new StopResult(false, challengeReply.Error ?? "Le service n'a pas fourni de défi.");
+            string proof = await Task.Run(() => StopProtocol.Answer(password, challenge), ct).ConfigureAwait(false);
+            IpcEnvelope verdict = await RoundTripAsync(
+                new IpcEnvelope(IpcContract.Types.VerifyPassword, Stop: new StopRequest(challenge.Nonce, proof)), ct).ConfigureAwait(false);
+            return verdict.StopResult ?? new StopResult(false, verdict.Error ?? "Réponse du service invalide.");
+        }
+        catch (TimeoutException) { return new StopResult(false, "Le service ne répond pas."); }
+        finally { _requestLock.Release(); }
+    }
+
     /// <summary>Active le Mode Paranoïa (aucun mot de passe : renforcer la protection doit être immédiat).</summary>
     public async Task<StopResult> EnableParanoiaAsync(CancellationToken ct = default)
     {

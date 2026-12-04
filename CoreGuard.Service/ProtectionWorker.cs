@@ -89,6 +89,13 @@ public sealed class ProtectionWorker(
             : ActionResult.Fail("DACL non durcie (mode --supervise)");
         logger.LogInformation("Durcissement du processus : {Message}", self.Message);
 
+        // services.msc / sc.exe : configuration (type de démarrage, chemin) non modifiable tant que la protection tourne
+        if (ServiceHost.IsWindowsService)
+        {
+            bool locked = ServiceConfigLock.Lock(ServiceIdentity.ServiceName, out string lockMessage);
+            logger.Log(locked ? LogLevel.Information : LogLevel.Warning, "Verrouillage de la configuration du service : {Message}", lockMessage);
+        }
+
         watchdog.Started += (_, pid) => userMode.AddProtectedProcess(pid);
         try
         {
@@ -173,6 +180,15 @@ public sealed class ProtectionWorker(
                     Remote: request.Type == IpcContract.Types.RemotePair ? PairPhone() : RevokePhone());
             }
 
+            case IpcContract.Types.VerifyPassword:
+            {
+                // Quitter l'application coupe les modules de la session (presse-papiers, BadUSB, persistance…)
+                StopResult check = stopAuthenticator.Verify(request.Stop);
+                Publish(check.Accepted ? "Warning" : "Critical", "Auto-défense",
+                    check.Accepted ? "Fermeture de l'application autorisée" : "Fermeture de l'application refusée", check.Message);
+                return new IpcEnvelope(IpcContract.Types.StopResult, StopResult: check);
+            }
+
             case IpcContract.Types.AmsiScan:
                 return new IpcEnvelope(IpcContract.Types.AmsiResult, AmsiVerdict: ScanScript(request.Amsi));
 
@@ -224,6 +240,12 @@ public sealed class ProtectionWorker(
 
     private async Task StopLegitimatelyAsync()
     {
+        // Arrêt autorisé par mot de passe : droits par défaut rétablis (mise à jour, désinstallation, services.msc)
+        if (ServiceHost.IsWindowsService)
+        {
+            bool unlocked = ServiceConfigLock.Unlock(ServiceIdentity.ServiceName, out string unlockMessage);
+            logger.Log(unlocked ? LogLevel.Information : LogLevel.Warning, "Déverrouillage de la configuration du service : {Message}", unlockMessage);
+        }
         watchdog.SignalLegitimateStop();
         await Task.Delay(750); // laisse partir la réponse au client et le signal au watchdog
         lifetime.StopApplication();

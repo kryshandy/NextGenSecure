@@ -12,6 +12,7 @@ lui-même, une **extension navigateur** anti-phishing avec coffre-fort, et un **
 | [`docs/GUIDE.md`](docs/GUIDE.md) | tout le monde | installer, utiliser, téléphone, tester, comprendre le code (court) |
 | [`docs/TESTING.md`](docs/TESTING.md) | démonstration, soutenance | commande exacte, résultat attendu et observé pour chaque fonctionnalité |
 | [`docs/AUDIT.md`](docs/AUDIT.md) | évaluation | état réel de chaque fonctionnalité, preuves, limites |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | développeurs | carte des projets et fichiers, qui fait quoi, où sont stockées les données, auto-défense |
 | [`docs/IA-ENTRAINEMENT.md`](docs/IA-ENTRAINEMENT.md) | IA | comment le modèle est entraîné et évalué (AUC 0,980) |
 | [`docs/CoreGuard-Phase1-Explication.html`](docs/CoreGuard-Phase1-Explication.html) | découverte | explication illustrée, en français simple et en termes techniques |
 
