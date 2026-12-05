@@ -26,7 +26,7 @@ public sealed class ParanoiaExecutionTests
     }
 
     [TestMethod]
-    public void Garde_arrete_seulement_ce_qui_doit_l_etre_et_une_seule_fois()
+    public void Garde_arrete_seulement_ce_qui_doit_l_etre()
     {
         var images = new Dictionary<int, string>
         {
@@ -43,12 +43,40 @@ public sealed class ParanoiaExecutionTests
         guard.OnProcessStarted(101);
         guard.OnProcessStarted(102);
         guard.OnProcessStarted(103);
-        guard.OnProcessStarted(101); // déjà vu
 
         CollectionAssert.AreEqual(new[] { 101 }, killed);
         Assert.HasCount(1, blocked);
         Assert.IsTrue(blocked[0].Terminated);
         Assert.AreEqual(1, guard.BlockedCount);
+    }
+
+    [TestMethod]
+    public void PID_reutilise_par_Windows_est_reexamine()
+    {
+        // Cas réel (service lancé depuis des heures) : le PID d'un programme légitime terminé est réattribué à un malware.
+        var images = new Dictionary<int, string> { [4242] = @"C:\Program Files\App\app.exe" };
+        var killed = new List<int>();
+        using var guard = new UserDirExecutionGuard(_ => false, pid => { killed.Add(pid); return true; },
+            pid => images.GetValueOrDefault(pid));
+
+        guard.OnProcessStarted(4242);                       // programme légitime : laissé tranquille
+        images[4242] = @"C:\Users\Ana\Downloads\malware.exe"; // il se termine, Windows réutilise son PID
+        guard.OnProcessStarted(4242);                       // nouveau démarrage ETW sur le même PID
+
+        CollectionAssert.AreEqual(new[] { 4242 }, killed, "le nouveau processus doit être examiné malgré le PID déjà vu");
+        Assert.AreEqual(1, guard.BlockedCount);
+    }
+
+    [TestMethod]
+    public void Le_processus_de_l_antivirus_et_les_exclus_ne_sont_jamais_examines()
+    {
+        int examined = 0;
+        using var guard = new UserDirExecutionGuard(_ => false, _ => true, _ => { examined++; return @"C:\Users\Ana\Downloads\x.exe"; },
+            excludedPids: [77]);
+        guard.OnProcessStarted(Environment.ProcessId);
+        guard.OnProcessStarted(77);
+        Assert.AreEqual(0, examined);
+        Assert.AreEqual(0, guard.BlockedCount);
     }
 
     [TestMethod]

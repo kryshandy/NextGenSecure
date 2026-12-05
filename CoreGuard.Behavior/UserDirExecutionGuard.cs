@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 
 namespace CoreGuard.Behavior;
 
@@ -42,7 +41,6 @@ public sealed class UserDirExecutionGuard : IDisposable
     private readonly Func<string, bool> _isTrustedSigned;
     private readonly Func<int, bool> _terminate;
     private readonly Func<int, string?> _imagePath;
-    private readonly ConcurrentDictionary<int, byte> _seen = new();
     private readonly HashSet<int> _excluded;
     private System.Threading.Timer? _poll;
 
@@ -58,34 +56,54 @@ public sealed class UserDirExecutionGuard : IDisposable
     public event Action<BlockedExecution>? Blocked;
 
     /// <summary>Nombre de processus arrêtés depuis l'activation.</summary>
-    public int BlockedCount { get; private set; }
+    public int BlockedCount => Volatile.Read(ref _blockedCount);
+    private int _blockedCount; // le service examine chaque démarrage sur un thread du pool : compteur atomique
 
-    /// <summary>Événement de démarrage de processus (ETW) : l'image est relue depuis le PID (ETW ne donne que le nom court).</summary>
+    /// <summary>
+    /// Événement de démarrage de processus (ETW) : l'image est relue depuis le PID (ETW ne donne que le nom court).
+    /// Chaque événement est un NOUVEAU processus : il est toujours examiné, même si Windows a réattribué un PID déjà vu
+    /// (ce que Windows fait en permanence : mémoriser les PID examinés finissait par ignorer tout nouveau programme).
+    /// </summary>
     public void OnProcessStarted(int pid, string? imageHint = null)
     {
-        if (_excluded.Contains(pid) || !_seen.TryAdd(pid, 0)) return;
+        if (_excluded.Contains(pid)) return;
+        Examine(pid, imageHint);
+    }
+
+    private void Examine(int pid, string? imageHint)
+    {
         string? image = _imagePath(pid) ?? imageHint;
         if (!UserDirExecutionPolicy.IsUserWritable(image)) return;
         if (!UserDirExecutionPolicy.ShouldBlock(image, SafeTrusted(image!))) return;
 
         bool terminated = SafeTerminate(pid);
-        BlockedCount++;
+        Interlocked.Increment(ref _blockedCount);
         Blocked?.Invoke(new BlockedExecution(pid, image!, terminated, DateTime.UtcNow));
     }
 
-    /// <summary>Sans service : relit la liste des processus toutes les <paramref name="interval"/>. Les processus déjà lancés sont ignorés.</summary>
+    /// <summary>
+    /// Sans service : relit la liste des processus toutes les <paramref name="interval"/>. Un processus est nouveau s'il
+    /// est absent du relevé précédent (un PID réutilisé après la fin de son ancien processus est donc réexaminé).
+    /// Les processus déjà lancés à l'activation sont ignorés.
+    /// </summary>
     public void StartPolling(TimeSpan interval)
     {
-        foreach (var p in Process.GetProcesses()) { _seen.TryAdd(p.Id, 0); p.Dispose(); } // existants : on ne tue pas l'existant
+        var previous = CurrentPids(); // existants : on ne tue pas l'existant
         _poll = new System.Threading.Timer(_ =>
         {
-            foreach (var p in Process.GetProcesses())
-            {
-                using (p) OnProcessStarted(p.Id);
-            }
-            // Les PID réutilisés par Windows doivent pouvoir être réexaminés
-            if (_seen.Count > 20_000) _seen.Clear();
+            var current = CurrentPids();
+            foreach (int pid in current)
+                if (!previous.Contains(pid) && !_excluded.Contains(pid)) Examine(pid, null);
+            previous = current;
         }, null, interval, interval);
+    }
+
+    /// <summary>PID vivants (diffing entre deux relevés de la scrutation).</summary>
+    internal static HashSet<int> CurrentPids()
+    {
+        var pids = new HashSet<int>();
+        foreach (var p in Process.GetProcesses()) { pids.Add(p.Id); p.Dispose(); }
+        return pids;
     }
 
     private bool SafeTrusted(string image)
