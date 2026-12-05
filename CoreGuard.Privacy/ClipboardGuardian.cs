@@ -76,18 +76,20 @@ public sealed class ClipboardGuardian : IDisposable
 
             if (previous is not null && text is not null && text != previous)
             {
-                bool swap = ClipboardAnalysis.IsAddressSwap(previous, text);
-                bool suspicious = ClipboardAnalysis.IsSuspiciousModification(delta, ForegroundOwnsClipboard());
-                if (swap && delta < ClipboardAnalysis.SuspiciousDelay)
+                var (foregroundOwns, ownerPid) = InspectOwner();
+                var verdict = ClipboardAnalysis.Judge(previous, text, delta, foregroundOwns);
+                if (verdict != ClipboardVerdict.Accept)
                 {
                     Restore(previous);
-                    Raise(ClipboardAlertKind.CryptoAddressSwapped, "Adresse crypto remplacée ; valeur d'origine restaurée.");
-                    return;
-                }
-                if (suspicious)
-                {
-                    Restore(previous);
-                    Raise(ClipboardAlertKind.HijackRestored, "Modification suspecte du presse-papiers ; valeur d'origine restaurée.");
+                    // La référence reste la valeur d'origine ; l'horloge repart pour juger la prochaine écriture
+                    lock (_gate) { _lastChangeUtc = now; }
+                    string who = DescribeProcess(ownerPid);
+                    if (verdict == ClipboardVerdict.RestoreAddressSwap)
+                        RaiseThrottled(ClipboardAlertKind.CryptoAddressSwapped,
+                            $"Adresse crypto remplacée par {who} ; votre adresse d'origine a été restaurée.");
+                    else
+                        RaiseThrottled(ClipboardAlertKind.HijackRestored,
+                            $"Modification suspecte du presse-papiers par {who} ; valeur d'origine restaurée.");
                     return;
                 }
             }
@@ -126,16 +128,46 @@ public sealed class ClipboardGuardian : IDisposable
         }, null, _secretLifetime, Timeout.InfiniteTimeSpan);
     }
 
-    /// <summary>Vrai si le processus au premier plan est le détenteur du presse-papiers.</summary>
-    private static bool ForegroundOwnsClipboard()
+    /// <summary>
+    /// Processus détenteur du presse-papiers, et s'il est celui de la fenêtre au premier plan (copie faite par
+    /// l'utilisateur) ou un processus en arrière-plan (cas d'un clipper).
+    /// </summary>
+    private static (bool ForegroundOwns, uint OwnerPid) InspectOwner()
     {
         var fg = GetForegroundWindow();
         var owner = GetClipboardOwner();
-        if (fg == IntPtr.Zero || owner == IntPtr.Zero) return false;
-        GetWindowThreadProcessId(fg, out var fgPid);
+        if (owner == IntPtr.Zero) return (false, 0);
         GetWindowThreadProcessId(owner, out var ownerPid);
-        return fgPid != 0 && fgPid == ownerPid;
+        if (fg == IntPtr.Zero) return (false, ownerPid);
+        GetWindowThreadProcessId(fg, out var fgPid);
+        return (fgPid != 0 && fgPid == ownerPid, ownerPid);
     }
+
+    private static string DescribeProcess(uint pid)
+    {
+        if (pid == 0) return "un processus inconnu";
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return $"{p.ProcessName}.exe (PID {pid})";
+        }
+        catch { return $"le processus {pid}"; }
+    }
+
+    private readonly Dictionary<ClipboardAlertKind, (DateTime LastUtc, int Suppressed)> _throttle = [];
+
+    /// <summary>Un clipper réessaie en boucle : chaque tentative est annulée, mais une alerte au plus toutes les 5 s.</summary>
+    private void RaiseThrottled(ClipboardAlertKind kind, string detail)
+    {
+        var now = DateTime.UtcNow;
+        _throttle.TryGetValue(kind, out var t);
+        if (now - t.LastUtc < AlertInterval) { _throttle[kind] = (t.LastUtc, t.Suppressed + 1); return; }
+        _throttle[kind] = (now, 0);
+        if (t.Suppressed > 0) detail += $" ({t.Suppressed} autre(s) tentative(s) annulée(s) depuis la dernière alerte)";
+        Raise(kind, detail);
+    }
+
+    internal static readonly TimeSpan AlertInterval = TimeSpan.FromSeconds(5);
 
     private void Raise(ClipboardAlertKind kind, string detail) =>
         AlertRaised?.Invoke(this, new ClipboardAlert(kind, detail, DateTime.UtcNow));

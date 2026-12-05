@@ -4,6 +4,9 @@ namespace CoreGuard.Privacy;
 
 public enum CryptoKind { None, Bitcoin, Ethereum }
 
+/// <summary>Ce que le gardien fait d'un changement du presse-papiers.</summary>
+public enum ClipboardVerdict { Accept, RestoreAddressSwap, RestoreHijack }
+
 /// <summary>Méthodes PURES de détection (sans effet de bord) pour le presse-papiers.</summary>
 public static partial class ClipboardAnalysis
 {
@@ -44,6 +47,24 @@ public static partial class ClipboardAnalysis
     /// </summary>
     public static bool IsSuspiciousModification(TimeSpan sinceLastCopy, bool foregroundOwnsClipboard) =>
         sinceLastCopy >= TimeSpan.Zero && sinceLastCopy < SuspiciousDelay && !foregroundOwnsClipboard;
+
+    /// <summary>
+    /// Décision du gardien pour un changement du presse-papiers (méthode pure, testable).
+    /// <list type="bullet">
+    /// <item>Adresse crypto remplacée par une AUTRE adresse alors que l'écriture ne vient pas de la fenêtre au premier
+    /// plan (ce n'est pas l'utilisateur qui a copié) : restauration, quel que soit le délai. Un clipper attend souvent
+    /// plusieurs centaines de millisecondes avant d'agir, un seuil de temps seul le laisserait passer.</item>
+    /// <item>Toute modification &lt; 200 ms après la précédente par un processus en arrière-plan : restauration.</item>
+    /// </list>
+    /// </summary>
+    public static ClipboardVerdict Judge(string? previous, string? current, TimeSpan sinceLastChange, bool foregroundOwnsClipboard)
+    {
+        if (previous is null || current is null || current == previous) return ClipboardVerdict.Accept;
+        if (IsAddressSwap(previous, current) && (!foregroundOwnsClipboard || sinceLastChange < SuspiciousDelay))
+            return ClipboardVerdict.RestoreAddressSwap;
+        if (IsSuspiciousModification(sinceLastChange, foregroundOwnsClipboard)) return ClipboardVerdict.RestoreHijack;
+        return ClipboardVerdict.Accept;
+    }
 
     /// <summary>Vrai si le texte ressemble à un secret : clé API, clé privée, carte bancaire, mot de passe fort.</summary>
     public static bool IsSecret(string? text)

@@ -43,6 +43,48 @@ public class ClipboardAnalysisTests
         Assert.IsFalse(ClipboardAnalysis.IsAddressSwap("texte", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"));
     }
 
+    // Adresses factices de la démo 05 (format Bitcoin valide : 1 + base58, 30 caractères)
+    private const string Victime = "1DemoVictimeDemoVictimeDemoXXX";
+    private const string Pirate = "1DemoPirateDemoPirateDemoYYYYY";
+
+    [TestMethod]
+    public void Adresses_de_la_demo_reconnues_comme_Bitcoin()
+    {
+        Assert.AreEqual(CryptoKind.Bitcoin, ClipboardAnalysis.DetectCryptoAddress(Victime));
+        Assert.AreEqual(CryptoKind.Bitcoin, ClipboardAnalysis.DetectCryptoAddress(Pirate));
+    }
+
+    [TestMethod]
+    [DataRow(300)]      // cas observé sur le PC : le clipper agit après sa boucle de 200 ms
+    [DataRow(5_000)]
+    [DataRow(60_000)]
+    public void Clipper_en_arriere_plan_restaure_quel_que_soit_le_delai(int ms) =>
+        Assert.AreEqual(ClipboardVerdict.RestoreAddressSwap,
+            ClipboardAnalysis.Judge(Victime, Pirate, TimeSpan.FromMilliseconds(ms), foregroundOwnsClipboard: false));
+
+    [TestMethod]
+    public void L_utilisateur_qui_copie_une_autre_adresse_n_est_pas_bloque() =>
+        Assert.AreEqual(ClipboardVerdict.Accept,
+            ClipboardAnalysis.Judge(Victime, Pirate, TimeSpan.FromSeconds(3), foregroundOwnsClipboard: true));
+
+    [TestMethod]
+    public void Remplacement_instantane_restaure_meme_au_premier_plan() =>
+        Assert.AreEqual(ClipboardVerdict.RestoreAddressSwap,
+            ClipboardAnalysis.Judge(Victime, Pirate, TimeSpan.FromMilliseconds(20), foregroundOwnsClipboard: true));
+
+    [TestMethod]
+    public void Ecriture_eclair_en_arriere_plan_de_texte_ordinaire_restauree() =>
+        Assert.AreEqual(ClipboardVerdict.RestoreHijack,
+            ClipboardAnalysis.Judge("bonjour", "autre chose", TimeSpan.FromMilliseconds(50), foregroundOwnsClipboard: false));
+
+    [TestMethod]
+    [DataRow("bonjour", "autre chose", 5_000, false)]          // copie ordinaire plus tard : acceptée
+    [DataRow("bonjour", Victime, 5_000, false)]                // première adresse copiée : acceptée
+    [DataRow(Victime, Victime, 10, false)]                     // même valeur : rien à faire
+    [DataRow(null, Pirate, 10, false)]                         // pas de référence : rien à restaurer
+    public void Changements_legitimes_acceptes(string? avant, string apres, int ms, bool premierPlan) =>
+        Assert.AreEqual(ClipboardVerdict.Accept, ClipboardAnalysis.Judge(avant, apres, TimeSpan.FromMilliseconds(ms), premierPlan));
+
     [TestMethod]
     public void DelaiSuspect()
     {
