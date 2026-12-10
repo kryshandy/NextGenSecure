@@ -24,12 +24,17 @@ public sealed class CredentialGuard(
 {
     private static readonly TimeSpan Refresh = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan AllowCache = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan StoppedMemory = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, CredentialFile> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<int, DateTime> _allowedPids = new();
     private readonly ConcurrentDictionary<int, DateTime> _stoppedPids = new();
-    private readonly ConcurrentDictionary<string, SignerInfo> _signers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly AuthenticodeVerifier _authenticode = new();
+    private static readonly AuthenticodeVerifier Authenticode = new();
+    private readonly SignerCache _signers = new(path =>
+    {
+        var trust = Authenticode.EvaluateAsync(path).GetAwaiter().GetResult();
+        return new SignerInfo(trust.IsTrusted, trust.Publisher);
+    }, SignerCache.Stamp);
     private readonly List<string> _profiles = [];
     private CanaryAuditWatcher? _audit;
     private Timer? _timer;
@@ -99,21 +104,11 @@ public sealed class CredentialGuard(
         if (access.Pid == Environment.ProcessId) return;
         DateTime now = DateTime.UtcNow;
         if (_allowedPids.TryGetValue(access.Pid, out DateTime ok) && now - ok < AllowCache) return;
-        if (_stoppedPids.ContainsKey(access.Pid)) return;
+        // Lectures en rafale du processus qu'on est en train d'arrêter ; au-delà, Windows a pu réattribuer ce PID
+        if (_stoppedPids.TryGetValue(access.Pid, out DateTime stopped) && now - stopped < StoppedMemory) return;
         if (!_files.TryGetValue(access.Path, out CredentialFile? file)) return;
 
-        SignerInfo signer = _signers.GetOrAdd(access.ProcessName, path =>
-        {
-            try
-            {
-                var trust = _authenticode.EvaluateAsync(path).GetAwaiter().GetResult();
-                return new SignerInfo(trust.IsTrusted, trust.Publisher);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                return new SignerInfo(false, null);
-            }
-        });
+        SignerInfo signer = _signers.Get(access.ProcessName);
 
         if (CredentialAccessPolicy.Decide(access.ProcessName, file.Honeypot, signer) == CredentialDecision.Allow)
         {

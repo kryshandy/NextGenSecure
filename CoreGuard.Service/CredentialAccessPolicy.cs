@@ -49,6 +49,9 @@ public static class CredentialAccessPolicy
         return CredentialDecision.Stop;
     }
 
+    /// <summary>Vrai si l'exécutable porte le nom d'un navigateur connu (la signature reste exigée pour l'autoriser).</summary>
+    public static bool IsBrowserName(string processImagePath) => Browsers.ContainsKey(Path.GetFileName(processImagePath));
+
     /// <summary>Exécutable situé dans un dossier système (Windows, Defender) : non modifiable sans droits admin.</summary>
     internal static bool IsInSystemLocation(string path)
     {

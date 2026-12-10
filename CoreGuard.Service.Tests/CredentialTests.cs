@@ -10,6 +10,58 @@ public sealed class CredentialTests
     private static readonly SignerInfo Unsigned = new(false, null);
     private static string Win(string rel) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), rel);
 
+    // ---------- Cache des signatures (incident du 08/12 : Chrome arrêté après sa mise à jour) ----------
+
+    private const string ChromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+
+    [TestMethod]
+    public void Chrome_en_cours_de_remplacement_est_reverifie_et_autorise()
+    {
+        // 1re vérification pendant le remplacement : « non signé » ; la suivante voit la nouvelle version signée
+        int calls = 0;
+        var cache = new SignerCache(_ => ++calls == 1 ? Unsigned : Google, _ => (new DateTime(2026, 12, 7), 1000), _ => { });
+        Assert.AreEqual(CredentialDecision.Allow, CredentialAccessPolicy.Decide(ChromePath, false, cache.Get(ChromePath)));
+        Assert.AreEqual(2, calls);
+    }
+
+    [TestMethod]
+    public void Un_echec_n_est_jamais_garde_en_cache()
+    {
+        SignerInfo answer = Unsigned;
+        var cache = new SignerCache(_ => answer, _ => (new DateTime(2026, 12, 7), 1000), _ => { });
+        Assert.IsFalse(cache.Get(ChromePath).Valid, "échec persistant : Chrome reste non reconnu");
+        answer = Google;                                   // vérification réussie plus tard
+        Assert.IsTrue(cache.Get(ChromePath).Valid, "l'échec précédent ne doit pas rester en cache");
+    }
+
+    [TestMethod]
+    public void Un_verdict_valide_est_revérifie_si_l_executable_change()
+    {
+        int calls = 0;
+        var stamp = (new DateTime(2026, 12, 1), 1000L);
+        var cache = new SignerCache(_ => { calls++; return Google; }, _ => stamp, _ => { });
+        cache.Get(ChromePath);
+        cache.Get(ChromePath);
+        Assert.AreEqual(1, calls, "même fichier : verdict en cache");
+        stamp = (new DateTime(2026, 12, 7), 2000L);       // mise à jour : nouvel exécutable
+        cache.Get(ChromePath);
+        Assert.AreEqual(2, calls, "fichier remplacé : revérifié");
+    }
+
+    [TestMethod]
+    public void Un_programme_inconnu_n_a_pas_droit_aux_nouvelles_tentatives()
+    {
+        int calls = 0;
+        var cache = new SignerCache(_ => { calls++; return Unsigned; }, _ => (DateTime.UnixEpoch, 1), _ => { });
+        cache.Get(@"C:\Users\x\AppData\Local\Temp\stealer.exe");
+        Assert.AreEqual(1, calls);
+        calls = 0;
+        cache.Get(@"C:\Users\x\AppData\Local\Temp\chrome.exe"); // faux chrome non signé : revérifié puis arrêté quand même
+        Assert.AreEqual(1 + SignerCache.BrowserRetries, calls);
+        Assert.AreEqual(CredentialDecision.Stop,
+            CredentialAccessPolicy.Decide(@"C:\Users\x\AppData\Local\Temp\chrome.exe", false, cache.Get(@"C:\Users\x\AppData\Local\Temp\chrome.exe")));
+    }
+
     // ---------- Politique ----------
 
     [TestMethod]

@@ -61,6 +61,11 @@ désactive aussi avec le mot de passe.
 `.\11-telechargement\demo-telechargement.ps1 -Nettoyer`, `.\12-paranoia\demo-paranoia.ps1 -Nettoyer`,
 `Remove-Item -Recurse "$env:USERPROFILE\Documents\CoreGuardDemo"` (fichiers factices du 02). Désactiver le Mode
 Paranoïa ensuite (mot de passe de protection) pour libérer l'USB.
+- *Anti-voleur d'identifiants* (10/12/2026) : après une mise à jour de Chrome, une vérification de signature tombée
+  pendant le remplacement de `chrome.exe` donnait « non signé », et ce verdict restait en cache jusqu'au redémarrage du
+  service. Chrome était alors arrêté à chaque lecture de ses propres cookies et mots de passe (déconnexion de Google et
+  des autres sites). Désormais seul un verdict valide est gardé, lié à la date et à la taille du fichier, et un
+  programme qui porte le nom d'un navigateur est revérifié avant tout arrêt.
 
 ## 2. Analyse, quarantaine, IA
 
@@ -113,7 +118,7 @@ Paranoïa ensuite (mot de passe de protection) pour libérer l'USB.
 ```powershell
 dotnet test AntivirusIA.slnx
 ```
-485 tests (moteurs, IA niveau 1, quarantaine, comportement, réseau et WFP, IPC et relais, service, contrôle à distance,
+489 tests (moteurs, IA niveau 1, quarantaine, comportement, réseau et WFP, IPC et relais, service, contrôle à distance,
 fournisseur AMSI natif, vie privée, coffre, extension et base de confiance). Le test de blocage WFP réel est ignoré hors
 console administrateur (lancé et réussi en administrateur).
 
